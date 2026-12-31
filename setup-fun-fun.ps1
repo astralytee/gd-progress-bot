@@ -1,6 +1,6 @@
 # Local setup script for #fun-fun (never commits secrets to GitHub!)
 # Run this script once in PowerShell to bake your #fun-fun Discord bot or webhook
-# into a local pre-configured .geode build for you and your friend (zero setup for them).
+# and optional Channel Password hash into a local pre-configured .geode build.
 
 $ErrorActionPreference = "Stop"
 
@@ -27,8 +27,16 @@ if ($mode -eq "1") {
     throw "Invalid selection. Please run again and choose 1 or 2."
 }
 
+$password = (Read-Host "Optional Channel Password (leave blank for none)").Trim()
+
 function Escape-CppString([string]$s) {
     return $s.Replace('\', '\\').Replace('"', '\"')
+}
+
+$pwdHashMacro = if ($password) {
+    "(::DiscordClient::fnv1a64(`"$(Escape-CppString $password)`"))"
+} else {
+    "0ULL"
 }
 
 $headerPath = Join-Path $PSScriptRoot "src\LocalDefaults.hpp"
@@ -38,9 +46,11 @@ $headerContent = @"
 #define LOCAL_DEFAULT_BOT_TOKEN "$(Escape-CppString $botToken)"
 #define LOCAL_DEFAULT_CHANNEL_ID "$(Escape-CppString $channelId)"
 #define LOCAL_DEFAULT_WEBHOOK_URL "$(Escape-CppString $webhookUrl)"
+#define LOCAL_REQUIRED_PASSWORD_HASH $pwdHashMacro
 "@
 
 Set-Content -Path $headerPath -Value $headerContent -Encoding UTF8
+(Get-Item (Join-Path $PSScriptRoot "src\DiscordClient.cpp")).LastWriteTime = Get-Date
 Write-Host "`nWrote gitignored local config to $headerPath" -ForegroundColor Green
 
 Write-Host "Building pre-configured .geode mod..." -ForegroundColor Cyan
@@ -57,8 +67,11 @@ try {
 
     Write-Host "`nDONE!" -ForegroundColor Green
     Write-Host "1. Your own Geometry Dash already has the updated mod installed." -ForegroundColor Green
-    Write-Host "2. Send this file directly to your friend in #fun-fun (zero setup needed for them):" -ForegroundColor Green
+    Write-Host "2. Send this file directly to your friend in #fun-fun:" -ForegroundColor Green
     Write-Host "   $outGeode" -ForegroundColor Yellow
+    if ($password) {
+        Write-Host "3. Tell your friend to enter the Channel Password in Mod Settings." -ForegroundColor Yellow
+    }
 } finally {
     Pop-Location
 }

@@ -8,7 +8,7 @@
     },
     "id": "astralytee.progress-bot",
     "name": "Progress Bot",
-    "version": "v1.0.1",
+    "version": "v1.1.0",
     "developer": "astralytee",
     "description": "Ultra-lightweight Discord bot notifier for StartPos & level progress.",
     "repository": "https://github.com/astralytee/gd-progress-bot",
@@ -51,8 +51,14 @@
         "message-format": {
             "type": "string",
             "name": "Message Format",
-            "description": "Template for sent messages. Placeholders: {user}, {start}, {end}, {run}, {level}, {target}.",
-            "default": "{user} got {start}-{end}% ({level})"
+            "description": "Template for sent messages. Placeholders: {user}, {start}, {end}, {run}, {level}, {target}, {gg}, {newbest}.",
+            "default": "{user} got {run} on {level}"
+        },
+        "channel-password": {
+            "type": "string",
+            "name": "Channel Password",
+            "description": "Password required to post into a pre-configured shared channel. Leave blank if using your own Bot Token or Webhook URL.",
+            "default": ""
         },
         "ignore-practice": {
             "type": "bool",

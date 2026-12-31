@@ -124,6 +124,93 @@ namespace {
         Callback m_onSaved;
     };
 
+    struct RulePreset {
+        char const* label;
+        char const* desc;
+        int startMin;
+        int startMax;
+        int target;
+        bool isRunLength;
+    };
+
+    class RulePresetsPopup : public geode::Popup {
+    public:
+        using Callback = std::function<void(int startMin, int startMax, int target, bool isRunLength)>;
+
+        static RulePresetsPopup* create(Callback onPick) {
+            auto ret = new RulePresetsPopup();
+            if (ret->init(std::move(onPick))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+    protected:
+        bool init(Callback onPick) {
+            if (!Popup::init(340.f, 225.f)) return false;
+
+            m_onPick = std::move(onPick);
+            this->setTitle("Quick Rule Presets");
+
+            auto hint = CCLabelBMFont::create("Click any preset to add it to this profile", "chatFont.fnt");
+            hint->setScale(0.6f);
+            hint->setColor({205, 225, 255});
+            hint->setPosition({m_size.width / 2.f, m_size.height - 40.f});
+            m_mainLayer->addChild(hint);
+
+            static constexpr RulePreset presets[] = {
+                {"<= 50% -> 100%", "From anywhere 0-50% to 100%", 0, 50, 100, false},
+                {"<= 30% -> 100%", "From anywhere 0-30% to 100%", 0, 30, 100, false},
+                {"Any -> 100%", "Any StartPos run to 100%", 0, 99, 100, false},
+                {"Any: +35% run", "Any run gaining 35%+", 0, 99, 35, true},
+                {"Any: +50% run", "Any run gaining 50%+", 0, 99, 50, true},
+                {"0% -> 50%+", "Normal run from 0% to 50%+", 0, 0, 50, false},
+            };
+
+            float startY = m_size.height - 74.f;
+            float rowGap = 44.f;
+            for (int i = 0; i < 6; ++i) {
+                int col = i % 2;
+                int row = i / 2;
+                float x = (col == 0) ? 90.f : 250.f;
+                float y = startY - row * rowGap;
+
+                auto const& p = presets[i];
+                auto spr = ButtonSprite::create(p.label, "goldFont.fnt", "GJ_button_01.png", 0.72f);
+                spr->setScale(0.62f);
+                auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, p](CCMenuItemSpriteExtra*) {
+                    if (m_onPick) {
+                        m_onPick(p.startMin, p.startMax, p.target, p.isRunLength);
+                    }
+                    this->onClose(nullptr);
+                });
+                btn->setPosition({x, y});
+                m_buttonMenu->addChild(btn);
+
+                auto descLbl = CCLabelBMFont::create(p.desc, "chatFont.fnt");
+                descLbl->setScale(0.46f);
+                descLbl->setColor({210, 210, 210});
+                descLbl->setPosition({x, y - 16.f});
+                m_mainLayer->addChild(descLbl);
+            }
+
+            auto footer = CCLabelBMFont::create(
+                "Beating a bound level (0% -> 100%) always sends GG!",
+                "chatFont.fnt"
+            );
+            footer->setScale(0.55f);
+            footer->setColor({150, 255, 175});
+            footer->setPosition({m_size.width / 2.f, 18.f});
+            m_mainLayer->addChild(footer);
+
+            return true;
+        }
+
+        Callback m_onPick;
+    };
+
 }
 
 ProfilePopup* ProfilePopup::create(GJGameLevel* level, std::optional<int> currentStartPos) {
@@ -145,7 +232,6 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
 
     this->setTitle("Progress Bot");
 
-    // Pick initially viewed profile: bound profile first, else first available profile.
     auto& pm = ProfileManager::get();
     m_selectedProfileId = pm.getBoundProfileId(m_levelKey);
     if (m_selectedProfileId.empty()) {
@@ -192,7 +278,6 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
     nextBtn->setPosition({202.f, 218.f});
     m_buttonMenu->addChild(nextBtn);
 
-    // Profile Actions (clean spacing to the right of the '>' arrow)
     auto bindSpr = ButtonSprite::create("Bind", "goldFont.fnt", "GJ_button_01.png", 0.7f);
     bindSpr->setScale(0.58f);
     m_bindBtn = CCMenuItemSpriteExtra::create(bindSpr, this, menu_selector(ProfilePopup::onToggleBind));
@@ -218,15 +303,15 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
     m_buttonMenu->addChild(m_deleteBtn);
 
     // Rules section header
-    auto rulesTitle = CCLabelBMFont::create("StartPos Rules", "goldFont.fnt");
+    auto rulesTitle = CCLabelBMFont::create("StartPos & Range Rules", "goldFont.fnt");
     rulesTitle->setScale(0.42f);
     rulesTitle->setAnchorPoint({0.f, 0.5f});
     rulesTitle->setPosition({20.f, 190.f});
     m_mainLayer->addChild(rulesTitle);
 
-    auto rulesHint = CCLabelBMFont::create("Click Edit to tweak, X to remove", "chatFont.fnt");
+    auto rulesHint = CCLabelBMFont::create("0% -> 100% always sends GG!", "chatFont.fnt");
     rulesHint->setScale(0.52f);
-    rulesHint->setColor({195, 195, 195});
+    rulesHint->setColor({150, 255, 175});
     rulesHint->setAnchorPoint({1.f, 0.5f});
     rulesHint->setPosition({420.f, 190.f});
     m_mainLayer->addChild(rulesHint);
@@ -244,32 +329,32 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
     m_mainLayer->addChild(m_rulesScroll);
 
     // Add / Update Rule bar (y = 66)
-    auto startLbl = CCLabelBMFont::create("Start %:", "bigFont.fnt");
-    startLbl->setScale(0.36f);
+    auto startLbl = CCLabelBMFont::create("Start:", "bigFont.fnt");
+    startLbl->setScale(0.35f);
     startLbl->setAnchorPoint({0.f, 0.5f});
-    startLbl->setPosition({20.f, 66.f});
+    startLbl->setPosition({18.f, 66.f});
     m_mainLayer->addChild(startLbl);
 
-    m_startInput = TextInput::create(54.f, "0");
-    m_startInput->setCommonFilter(CommonFilter::Uint);
-    m_startInput->setMaxCharCount(2);
+    m_startInput = TextInput::create(68.f, "15 / <=50");
+    m_startInput->setCommonFilter(CommonFilter::Any);
+    m_startInput->setMaxCharCount(8);
     m_startInput->setString(m_currentStartPos ? std::to_string(*m_currentStartPos) : "0");
-    m_startInput->setPosition({104.f, 66.f});
+    m_startInput->setPosition({98.f, 66.f});
     m_startInput->setCallback([this](std::string const&) {
         this->updatePreview();
     });
     m_mainLayer->addChild(m_startInput);
 
-    auto targetLbl = CCLabelBMFont::create("Notify >= %:", "bigFont.fnt");
-    targetLbl->setScale(0.36f);
+    auto targetLbl = CCLabelBMFont::create("Goal:", "bigFont.fnt");
+    targetLbl->setScale(0.35f);
     targetLbl->setAnchorPoint({0.f, 0.5f});
-    targetLbl->setPosition({142.f, 66.f});
+    targetLbl->setPosition({140.f, 66.f});
     m_mainLayer->addChild(targetLbl);
 
-    m_targetInput = TextInput::create(54.f, "56");
-    m_targetInput->setCommonFilter(CommonFilter::Uint);
-    m_targetInput->setMaxCharCount(3);
-    m_targetInput->setPosition({262.f, 66.f});
+    m_targetInput = TextInput::create(64.f, "56 / +30");
+    m_targetInput->setCommonFilter(CommonFilter::Any);
+    m_targetInput->setMaxCharCount(5);
+    m_targetInput->setPosition({214.f, 66.f});
     m_targetInput->setCallback([this](std::string const&) {
         this->updatePreview();
     });
@@ -278,15 +363,21 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
     });
     m_mainLayer->addChild(m_targetInput);
 
-    auto addSpr = ButtonSprite::create("Set Rule", "goldFont.fnt", "GJ_button_01.png", 0.75f);
-    addSpr->setScale(0.62f);
+    auto addSpr = ButtonSprite::create("Set Rule", "goldFont.fnt", "GJ_button_01.png", 0.72f);
+    addSpr->setScale(0.58f);
     auto addBtn = CCMenuItemSpriteExtra::create(addSpr, this, menu_selector(ProfilePopup::onAddRule));
-    addBtn->setPosition({362.f, 66.f});
+    addBtn->setPosition({296.f, 66.f});
     m_buttonMenu->addChild(addBtn);
+
+    auto presetSpr = ButtonSprite::create("Presets", "goldFont.fnt", "GJ_button_04.png", 0.72f);
+    presetSpr->setScale(0.58f);
+    auto presetBtn = CCMenuItemSpriteExtra::create(presetSpr, this, menu_selector(ProfilePopup::onOpenPresets));
+    presetBtn->setPosition({384.f, 66.f});
+    m_buttonMenu->addChild(presetBtn);
 
     // Live Discord message preview (y = 43)
     m_previewLabel = CCLabelBMFont::create("", "chatFont.fnt");
-    m_previewLabel->setScale(0.55f);
+    m_previewLabel->setScale(0.54f);
     m_previewLabel->setColor({185, 225, 255});
     m_previewLabel->setPosition({m_size.width / 2.f, 43.f});
     m_mainLayer->addChild(m_previewLabel);
@@ -401,10 +492,12 @@ void ProfilePopup::rebuildRulesList() {
         content->setLayout(nullptr);
         content->setContentSize({398.f, 88.f});
         auto emptyLbl = CCLabelBMFont::create(
-            selected ? "No StartPos rules yet. Add one below!" : "Create a profile above to add StartPos rules.",
+            selected
+                ? "No rules yet. Add one below or click Presets!"
+                : "Create a profile above to add StartPos rules.",
             "chatFont.fnt"
         );
-        emptyLbl->setScale(0.68f);
+        emptyLbl->setScale(0.66f);
         emptyLbl->setColor({205, 205, 205});
         emptyLbl->setPosition({199.f, 44.f});
         content->addChild(emptyLbl);
@@ -415,7 +508,7 @@ void ProfilePopup::rebuildRulesList() {
     content->setLayout(ScrollLayer::createDefaultListLayout(3.f));
 
     int idx = 0;
-    for (auto const& [startPct, rule] : selected->rules) {
+    for (auto const& rule : selected->rules) {
         auto row = CCNode::create();
         row->setContentSize({398.f, 26.f});
         row->setAnchorPoint({0.5f, 0.5f});
@@ -427,22 +520,38 @@ void ProfilePopup::rebuildRulesList() {
         row->addChild(rowBg);
 
         auto rangeLbl = CCLabelBMFont::create(
-            fmt::format("{}% -> {}%+", rule.startPercent, rule.minTargetPercent).c_str(),
+            ProfileManager::describeRule(rule).c_str(),
             "bigFont.fnt"
         );
-        rangeLbl->setScale(0.36f);
+        rangeLbl->setScale(0.35f);
+        rangeLbl->limitLabelWidth(155.f, 0.35f, 0.22f);
         rangeLbl->setAnchorPoint({0.f, 0.5f});
         rangeLbl->setPosition({10.f, 13.f});
         row->addChild(rangeLbl);
 
-        std::string bestText = rule.bestPercent > 0
-            ? fmt::format("Best: {}%", rule.bestPercent)
-            : "No runs yet";
-        auto bestLbl = CCLabelBMFont::create(bestText.c_str(), "chatFont.fnt");
-        bestLbl->setScale(0.62f);
-        bestLbl->setColor(rule.bestPercent > 0 ? ccColor3B{140, 255, 160} : ccColor3B{180, 180, 180});
+        std::string metaText;
+        ccColor3B metaColor{180, 180, 180};
+        if (rule.startMin == rule.startMax) {
+            int best = 0;
+            if (auto it = selected->bestByStart.find(rule.startMin); it != selected->bestByStart.end()) {
+                best = it->second;
+            }
+            if (best > 0) {
+                metaText = fmt::format("Best: {}%", best);
+                metaColor = {140, 255, 160};
+            } else {
+                metaText = "No runs yet";
+            }
+        } else {
+            metaText = rule.isRunLength ? "Run-length rule" : "Range rule";
+            metaColor = {180, 215, 255};
+        }
+
+        auto bestLbl = CCLabelBMFont::create(metaText.c_str(), "chatFont.fnt");
+        bestLbl->setScale(0.6f);
+        bestLbl->setColor(metaColor);
         bestLbl->setAnchorPoint({0.f, 0.5f});
-        bestLbl->setPosition({145.f, 13.f});
+        bestLbl->setPosition({175.f, 13.f});
         row->addChild(bestLbl);
 
         auto rowMenu = CCMenu::create();
@@ -450,15 +559,16 @@ void ProfilePopup::rebuildRulesList() {
         rowMenu->setContentSize({398.f, 26.f});
         row->addChild(rowMenu);
 
-        int capturedStart = rule.startPercent;
-        int capturedTarget = rule.minTargetPercent;
+        std::string startSpec = ProfileManager::formatStartSpec(rule.startMin, rule.startMax);
+        std::string goalSpec = ProfileManager::formatGoalSpec(rule.target, rule.isRunLength);
+        int capturedRuleId = rule.id;
         std::string capturedProfileId = selected->id;
 
         auto editSpr = ButtonSprite::create("Edit", "goldFont.fnt", "GJ_button_05.png", 0.7f);
         editSpr->setScale(0.48f);
-        auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, capturedStart, capturedTarget](CCMenuItemSpriteExtra*) {
-            m_startInput->setString(std::to_string(capturedStart));
-            m_targetInput->setString(std::to_string(capturedTarget));
+        auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, startSpec, goalSpec](CCMenuItemSpriteExtra*) {
+            m_startInput->setString(startSpec);
+            m_targetInput->setString(goalSpec);
             this->updatePreview();
         });
         editBtn->setPosition({334.f, 13.f});
@@ -466,8 +576,8 @@ void ProfilePopup::rebuildRulesList() {
 
         auto delSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
         delSpr->setScale(0.58f);
-        auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, capturedProfileId, capturedStart](CCMenuItemSpriteExtra*) {
-            ProfileManager::get().removeRule(capturedProfileId, capturedStart);
+        auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, capturedProfileId, capturedRuleId](CCMenuItemSpriteExtra*) {
+            ProfileManager::get().removeRuleById(capturedProfileId, capturedRuleId);
             this->rebuildRulesList();
         });
         delBtn->setPosition({380.f, 13.f});
@@ -484,12 +594,30 @@ void ProfilePopup::rebuildRulesList() {
 void ProfilePopup::updatePreview() {
     if (!m_previewLabel) return;
 
-    int startPct = numFromString<int>(m_startInput->getString()).unwrapOr(m_currentStartPos.value_or(0));
-    startPct = std::clamp(startPct, 0, 99);
+    auto startRes = ProfileManager::parseStartSpec(m_startInput->getString());
+    auto goalRes = ProfileManager::parseGoalSpec(m_targetInput->getString());
 
-    int defaultEnd = std::min(startPct + 20, 100);
-    int targetPct = numFromString<int>(m_targetInput->getString()).unwrapOr(defaultEnd);
-    targetPct = std::clamp(targetPct, startPct + 1, 100);
+    if (!startRes) {
+        m_previewLabel->setString("Tip: Start = 15, <=50, 0-50, or any  |  Goal = 56, 100, or +30");
+        m_previewLabel->setColor({220, 210, 160});
+        m_previewLabel->limitLabelWidth(404.f, 0.52f, 0.32f);
+        return;
+    }
+
+    auto [startMin, startMax] = *startRes;
+    int sampleStart = (startMin == startMax) ? startMin : ((startMin + startMax) / 2);
+
+    int targetVal = std::min(sampleStart + 25, 100);
+    bool isRunLen = false;
+    if (goalRes) {
+        targetVal = goalRes.unwrap().first;
+        isRunLen = goalRes.unwrap().second;
+    }
+
+    int sampleEnd = isRunLen
+        ? std::min(sampleStart + targetVal, 100)
+        : std::clamp(targetVal, sampleStart + 1, 100);
+    bool isCompletion = (sampleStart == 0 && sampleEnd == 100);
 
     std::string levelDisplay = m_levelName;
     if (auto* selected = ProfileManager::get().getProfile(m_selectedProfileId)) {
@@ -500,14 +628,17 @@ void ProfilePopup::updatePreview() {
     auto formatted = DiscordClient::formatMessage(
         fmtStr,
         DiscordClient::resolveUsername(),
-        startPct,
-        targetPct,
-        targetPct,
-        levelDisplay
+        sampleStart,
+        sampleEnd,
+        targetVal,
+        levelDisplay,
+        isCompletion,
+        true
     );
 
-    m_previewLabel->setString(fmt::format("Discord preview: {}", formatted).c_str());
-    m_previewLabel->limitLabelWidth(404.f, 0.55f, 0.35f);
+    m_previewLabel->setString(fmt::format("Preview: {}", formatted).c_str());
+    m_previewLabel->setColor({185, 225, 255});
+    m_previewLabel->limitLabelWidth(404.f, 0.54f, 0.34f);
 }
 
 void ProfilePopup::onPrevProfile(CCObject*) {
@@ -597,29 +728,54 @@ void ProfilePopup::onAddRule(CCObject*) {
         return;
     }
 
-    auto startRes = numFromString<int>(m_startInput->getString());
-    auto targetRes = numFromString<int>(m_targetInput->getString());
-    if (!startRes || !targetRes) {
-        Notification::create("Enter valid numbers for Start % and Target %", NotificationIcon::Error)->show();
+    auto startRes = ProfileManager::parseStartSpec(m_startInput->getString());
+    if (!startRes) {
+        Notification::create(startRes.unwrapErr(), NotificationIcon::Error)->show();
         return;
     }
 
-    int startPct = *startRes;
-    int targetPct = *targetRes;
-    if (startPct < 0 || startPct > 99) {
-        Notification::create("Start % must be between 0 and 99", NotificationIcon::Error)->show();
-        return;
-    }
-    if (targetPct <= startPct || targetPct > 100) {
-        Notification::create("Notify % must be greater than Start % (up to 100)", NotificationIcon::Error)->show();
+    auto goalRes = ProfileManager::parseGoalSpec(m_targetInput->getString());
+    if (!goalRes) {
+        Notification::create(goalRes.unwrapErr(), NotificationIcon::Error)->show();
         return;
     }
 
-    ProfileManager::get().setRule(m_selectedProfileId, startPct, targetPct);
+    auto [startMin, startMax] = *startRes;
+    auto [targetVal, isRunLen] = *goalRes;
+
+    if (!isRunLen && startMin == startMax && targetVal <= startMin) {
+        Notification::create("Goal % must be greater than Start %", NotificationIcon::Error)->show();
+        return;
+    }
+
+    ProfileManager::get().addOrUpdateRule(m_selectedProfileId, startMin, startMax, targetVal, isRunLen);
     m_targetInput->setString("");
     rebuildRulesList();
     updatePreview();
-    Notification::create(fmt::format("Rule saved: {}% -> {}%+", startPct, targetPct), NotificationIcon::Success)->show();
+
+    ProgressRule previewRule{0, startMin, startMax, targetVal, isRunLen};
+    Notification::create(
+        fmt::format("Rule saved: {}", ProfileManager::describeRule(previewRule)),
+        NotificationIcon::Success
+    )->show();
+}
+
+void ProfilePopup::onOpenPresets(CCObject*) {
+    if (m_selectedProfileId.empty()) {
+        Notification::create("Create or select a profile first!", NotificationIcon::Warning)->show();
+        return;
+    }
+
+    RulePresetsPopup::create([this](int startMin, int startMax, int target, bool isRunLength) {
+        ProfileManager::get().addOrUpdateRule(m_selectedProfileId, startMin, startMax, target, isRunLength);
+        this->rebuildRulesList();
+        this->updatePreview();
+        ProgressRule r{0, startMin, startMax, target, isRunLength};
+        Notification::create(
+            fmt::format("Added preset: {}", ProfileManager::describeRule(r)),
+            NotificationIcon::Success
+        )->show();
+    })->show();
 }
 
 void ProfilePopup::onTestBot(CCObject*) {

@@ -26,6 +26,7 @@ protected:
     void onEditProfile(cocos2d::CCObject*);
     void onDeleteProfile(cocos2d::CCObject*);
     void onAddRule(cocos2d::CCObject*);
+    void onOpenPresets(cocos2d::CCObject*);
     void onTestBot(cocos2d::CCObject*);
     void onOpenSettings(cocos2d::CCObject*);
 

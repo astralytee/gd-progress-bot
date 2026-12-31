@@ -87,23 +87,29 @@ class $modify(ProgressPlayLayer, PlayLayer) {
         if (m_isPracticeMode && Mod::get()->getSettingValue<bool>("ignore-practice")) return;
 
         auto* profile = ProfileManager::get().getBoundProfile(fields->levelKey);
-        if (!profile || profile->rules.empty()) return;
+        if (!profile) return;
 
         int startPct = fields->currentStartPercent;
         endPercent = std::clamp(endPercent, 0, 100);
         if (endPercent <= startPct) return;
 
-        int tolerance = static_cast<int>(Mod::get()->getSettingValue<int64_t>("startpos-tolerance"));
-        auto* rule = ProfileManager::findMatchingRule(*profile, startPct, tolerance);
-        if (!rule) return;
+        bool isCompletion = (startPct == 0 && endPercent == 100);
 
-        if (endPercent < rule->minTargetPercent) return;
+        int tolerance = static_cast<int>(Mod::get()->getSettingValue<int64_t>("startpos-tolerance"));
+        auto const* rule = ProfileManager::findMatchingRule(*profile, startPct, endPercent, tolerance);
+        if (!rule && !isCompletion) return;
+
+        int prevBest = 0;
+        if (auto it = profile->bestByStart.find(startPct); it != profile->bestByStart.end()) {
+            prevBest = it->second;
+        }
+        bool isNewBest = (endPercent > prevBest);
 
         bool onlyNewBest = Mod::get()->getSettingValue<bool>("only-new-best");
-        if (onlyNewBest && endPercent <= rule->bestPercent) return;
+        if (onlyNewBest && !isNewBest && !isCompletion) return;
 
-        if (endPercent > rule->bestPercent) {
-            rule->bestPercent = endPercent;
+        if (isNewBest) {
+            profile->bestByStart[startPct] = endPercent;
             fields->dirtyBest = true;
         }
 
@@ -111,7 +117,9 @@ class $modify(ProgressPlayLayer, PlayLayer) {
             profile->name,
             startPct,
             endPercent,
-            rule->minTargetPercent,
+            rule ? rule->target : 100,
+            isCompletion,
+            isNewBest,
             profile->channelId
         );
     }
