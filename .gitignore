@@ -1,0 +1,10 @@
+build/
+build-*/
+out/
+.vs/
+.vscode/
+.cache/
+*.geode
+*.pdb
+*.user
+CMakeUserPresets.json

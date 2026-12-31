@@ -1,0 +1,72 @@
+{
+    "geode": "6.1.0",
+    "gd": {
+        "win": "2.2091",
+        "android": "2.2091",
+        "mac": "2.2091",
+        "ios": "2.2091"
+    },
+    "id": "astralytee.progress-bot",
+    "name": "Progress Bot",
+    "version": "v1.0.0",
+    "developer": "astralytee",
+    "description": "Ultra-lightweight Discord bot notifier for StartPos & level progress.",
+    "repository": "https://github.com/astralytee/gd-progress-bot",
+    "tags": [
+        "utility",
+        "online",
+        "gameplay"
+    ],
+    "settings": {
+        "enabled": {
+            "type": "bool",
+            "name": "Enable Notifications",
+            "description": "Master switch for sending Discord progress messages.",
+            "default": true
+        },
+        "bot-token": {
+            "type": "string",
+            "name": "Discord Bot Token",
+            "description": "Your Discord bot token from the Discord Developer Portal. Sent directly to Discord's REST API without running a heavy Gateway connection.",
+            "default": ""
+        },
+        "channel-id": {
+            "type": "string",
+            "name": "Default Channel ID",
+            "description": "Discord channel ID where progress notifications are posted (can be overridden per profile).",
+            "default": ""
+        },
+        "display-name": {
+            "type": "string",
+            "name": "Display Name",
+            "description": "Name shown in Discord messages. Leave empty to automatically use your Geometry Dash username.",
+            "default": ""
+        },
+        "message-format": {
+            "type": "string",
+            "name": "Message Format",
+            "description": "Template for sent messages. Placeholders: {user}, {start}, {end}, {run}, {level}, {target}.",
+            "default": "{user} got {start}-{end}% ({level})"
+        },
+        "ignore-practice": {
+            "type": "bool",
+            "name": "Ignore Practice Mode",
+            "description": "Do not send progress notifications while playing in Practice Mode.",
+            "default": true
+        },
+        "only-new-best": {
+            "type": "bool",
+            "name": "Only Notify on New Best",
+            "description": "Only send a message if the run beats your previously recorded best from that StartPos in the bound profile.",
+            "default": false
+        },
+        "startpos-tolerance": {
+            "type": "int",
+            "name": "StartPos % Tolerance",
+            "description": "Allow matching a StartPos rule within +/- this many percent (0 = exact match).",
+            "default": 0,
+            "min": 0,
+            "max": 2
+        }
+    }
+}
