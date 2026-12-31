@@ -16,8 +16,10 @@ using namespace geode::prelude;
 namespace {
 
     CCSprite* createBotButtonSprite(float scale = 0.75f) {
-        auto icon = CCSprite::createWithSpriteFrameName("GJ_chatBtn_01.png");
-        if (!icon) {
+        auto icon = CCSprite::createWithSpriteFrameName("gj_discordIcon_001.png");
+        if (icon) {
+            icon->setScale(0.95f);
+        } else {
             icon = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
         }
         auto circle = CircleButtonSprite::create(icon, CircleBaseColor::Blue, CircleBaseSize::Medium);

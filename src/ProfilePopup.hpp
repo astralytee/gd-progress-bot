@@ -17,11 +17,13 @@ protected:
     void rebuildUI();
     void rebuildRulesList();
     void updateHeaderAndSelection();
+    void updatePreview();
 
     void onPrevProfile(cocos2d::CCObject*);
     void onNextProfile(cocos2d::CCObject*);
     void onToggleBind(cocos2d::CCObject*);
     void onNewProfile(cocos2d::CCObject*);
+    void onEditProfile(cocos2d::CCObject*);
     void onDeleteProfile(cocos2d::CCObject*);
     void onAddRule(cocos2d::CCObject*);
     void onTestBot(cocos2d::CCObject*);
@@ -36,7 +38,9 @@ protected:
     cocos2d::CCLabelBMFont* m_boundStatusLabel = nullptr;
     cocos2d::CCLabelBMFont* m_profileNameLabel = nullptr;
     cocos2d::CCLabelBMFont* m_profileChannelLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_previewLabel = nullptr;
     CCMenuItemSpriteExtra* m_bindBtn = nullptr;
+    CCMenuItemSpriteExtra* m_editProfileBtn = nullptr;
     CCMenuItemSpriteExtra* m_deleteBtn = nullptr;
 
     geode::ScrollLayer* m_rulesScroll = nullptr;

@@ -12,13 +12,33 @@ using namespace geode::prelude;
 
 namespace {
 
-    class CreateProfilePopup : public geode::Popup {
+    class ProfileMetaPopup : public geode::Popup {
     public:
-        using Callback = std::function<void(std::string const& newProfileId)>;
+        using Callback = std::function<void(std::string const& profileId)>;
 
-        static CreateProfilePopup* create(std::string defaultName, Callback onCreated) {
-            auto ret = new CreateProfilePopup();
-            if (ret->init(std::move(defaultName), std::move(onCreated))) {
+        static ProfileMetaPopup* createNew(std::string defaultName, Callback onSaved) {
+            auto ret = new ProfileMetaPopup();
+            if (ret->init("", std::move(defaultName), "", std::move(onSaved))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+
+        static ProfileMetaPopup* createEdit(
+            std::string existingProfileId,
+            std::string currentName,
+            std::string currentChannelId,
+            Callback onSaved
+        ) {
+            auto ret = new ProfileMetaPopup();
+            if (ret->init(
+                std::move(existingProfileId),
+                std::move(currentName),
+                std::move(currentChannelId),
+                std::move(onSaved)
+            )) {
                 ret->autorelease();
                 return ret;
             }
@@ -27,41 +47,55 @@ namespace {
         }
 
     protected:
-        bool init(std::string defaultName, Callback onCreated) {
-            if (!Popup::init(310.f, 185.f)) return false;
+        bool init(
+            std::string existingProfileId,
+            std::string defaultName,
+            std::string defaultChannelId,
+            Callback onSaved
+        ) {
+            if (!Popup::init(320.f, 190.f)) return false;
 
-            m_onCreated = std::move(onCreated);
-            this->setTitle("New Profile");
+            m_existingProfileId = std::move(existingProfileId);
+            m_onSaved = std::move(onSaved);
+
+            bool isEdit = !m_existingProfileId.empty();
+            this->setTitle(isEdit ? "Edit Profile" : "New Profile");
 
             auto nameLabel = CCLabelBMFont::create("Profile Name (e.g. Level Name)", "goldFont.fnt");
             nameLabel->setScale(0.45f);
             nameLabel->setPosition({m_size.width / 2.f, m_size.height - 52.f});
             m_mainLayer->addChild(nameLabel);
 
-            m_nameInput = TextInput::create(240.f, "Profile Name");
+            m_nameInput = TextInput::create(250.f, "Profile Name");
             m_nameInput->setString(defaultName);
             m_nameInput->setMaxCharCount(48);
-            m_nameInput->setPosition({m_size.width / 2.f, m_size.height - 74.f});
+            m_nameInput->setPosition({m_size.width / 2.f, m_size.height - 75.f});
             m_mainLayer->addChild(m_nameInput);
 
             auto chanLabel = CCLabelBMFont::create("Channel ID Override (optional)", "goldFont.fnt");
             chanLabel->setScale(0.42f);
-            chanLabel->setPosition({m_size.width / 2.f, m_size.height - 102.f});
+            chanLabel->setPosition({m_size.width / 2.f, m_size.height - 104.f});
             m_mainLayer->addChild(chanLabel);
 
-            m_channelInput = TextInput::create(240.f, "Leave empty for global channel");
+            m_channelInput = TextInput::create(250.f, "Leave empty for global/webhook");
             m_channelInput->setCommonFilter(CommonFilter::Uint);
             m_channelInput->setMaxCharCount(32);
-            m_channelInput->setPosition({m_size.width / 2.f, m_size.height - 124.f});
+            m_channelInput->setString(defaultChannelId);
+            m_channelInput->setPosition({m_size.width / 2.f, m_size.height - 127.f});
             m_mainLayer->addChild(m_channelInput);
 
-            auto createSpr = ButtonSprite::create("Create", "goldFont.fnt", "GJ_button_01.png", 0.8f);
-            createSpr->setScale(0.8f);
-            auto createBtn = CCMenuItemSpriteExtra::create(
-                createSpr, this, menu_selector(CreateProfilePopup::onConfirm)
+            auto saveSpr = ButtonSprite::create(
+                isEdit ? "Save" : "Create",
+                "goldFont.fnt",
+                "GJ_button_01.png",
+                0.8f
             );
-            createBtn->setPosition({m_size.width / 2.f, 26.f});
-            m_buttonMenu->addChild(createBtn);
+            saveSpr->setScale(0.8f);
+            auto saveBtn = CCMenuItemSpriteExtra::create(
+                saveSpr, this, menu_selector(ProfileMetaPopup::onConfirm)
+            );
+            saveBtn->setPosition({m_size.width / 2.f, 27.f});
+            m_buttonMenu->addChild(saveBtn);
 
             return true;
         }
@@ -69,17 +103,25 @@ namespace {
         void onConfirm(CCObject*) {
             std::string name = m_nameInput->getString();
             std::string channel = m_channelInput->getString();
-            auto& profile = ProfileManager::get().createProfile(name, channel);
-            std::string id = profile.id;
-            if (m_onCreated) {
-                m_onCreated(id);
+
+            std::string id = m_existingProfileId;
+            if (id.empty()) {
+                auto& profile = ProfileManager::get().createProfile(name, channel);
+                id = profile.id;
+            } else {
+                ProfileManager::get().updateProfileMeta(id, name, channel);
+            }
+
+            if (m_onSaved) {
+                m_onSaved(id);
             }
             this->onClose(nullptr);
         }
 
+        std::string m_existingProfileId;
         TextInput* m_nameInput = nullptr;
         TextInput* m_channelInput = nullptr;
-        Callback m_onCreated;
+        Callback m_onSaved;
     };
 
 }
@@ -95,7 +137,7 @@ ProfilePopup* ProfilePopup::create(GJGameLevel* level, std::optional<int> curren
 }
 
 bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) {
-    if (!Popup::init(420.f, 275.f)) return false;
+    if (!Popup::init(440.f, 290.f)) return false;
 
     m_levelKey = ProfileManager::makeLevelKey(level);
     m_levelName = level ? std::string(level->m_levelName) : "Unknown Level";
@@ -116,114 +158,150 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
     // Bound status subtitle
     m_boundStatusLabel = CCLabelBMFont::create("", "chatFont.fnt");
     m_boundStatusLabel->setScale(0.65f);
-    m_boundStatusLabel->setPosition({m_size.width / 2.f, m_size.height - 40.f});
+    m_boundStatusLabel->setPosition({m_size.width / 2.f, 247.f});
     m_mainLayer->addChild(m_boundStatusLabel);
 
-    // Profile selector bar
+    // Top Profile Bar (centered at {220, 218}, size 408 x 40)
     auto selectorBg = NineSlice::create("square02_001.png");
-    selectorBg->setContentSize({384.f, 36.f});
+    selectorBg->setContentSize({408.f, 40.f});
     selectorBg->setOpacity(95);
-    selectorBg->setPosition({m_size.width / 2.f, m_size.height - 68.f});
+    selectorBg->setPosition({m_size.width / 2.f, 218.f});
     m_mainLayer->addChild(selectorBg);
 
     auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    prevSpr->setScale(0.55f);
+    prevSpr->setScale(0.5f);
     auto prevBtn = CCMenuItemSpriteExtra::create(prevSpr, this, menu_selector(ProfilePopup::onPrevProfile));
-    prevBtn->setPosition({34.f, m_size.height - 68.f});
+    prevBtn->setPosition({32.f, 218.f});
     m_buttonMenu->addChild(prevBtn);
 
-    auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    nextSpr->setFlipX(true);
-    nextSpr->setScale(0.55f);
-    auto nextBtn = CCMenuItemSpriteExtra::create(nextSpr, this, menu_selector(ProfilePopup::onNextProfile));
-    nextBtn->setPosition({228.f, m_size.height - 68.f});
-    m_buttonMenu->addChild(nextBtn);
-
     m_profileNameLabel = CCLabelBMFont::create("No Profiles", "bigFont.fnt");
-    m_profileNameLabel->setScale(0.45f);
-    m_profileNameLabel->setPosition({131.f, m_size.height - 63.f});
+    m_profileNameLabel->setScale(0.46f);
+    m_profileNameLabel->setPosition({118.f, 225.f});
     m_mainLayer->addChild(m_profileNameLabel);
 
     m_profileChannelLabel = CCLabelBMFont::create("", "chatFont.fnt");
     m_profileChannelLabel->setScale(0.52f);
-    m_profileChannelLabel->setColor({180, 210, 255});
-    m_profileChannelLabel->setPosition({131.f, m_size.height - 77.f});
+    m_profileChannelLabel->setColor({180, 215, 255});
+    m_profileChannelLabel->setPosition({118.f, 209.f});
     m_mainLayer->addChild(m_profileChannelLabel);
 
-    // Bind / New / Delete buttons on the right of the selector bar
+    auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
+    nextSpr->setFlipX(true);
+    nextSpr->setScale(0.5f);
+    auto nextBtn = CCMenuItemSpriteExtra::create(nextSpr, this, menu_selector(ProfilePopup::onNextProfile));
+    nextBtn->setPosition({202.f, 218.f});
+    m_buttonMenu->addChild(nextBtn);
+
+    // Profile Actions (clean spacing to the right of the '>' arrow)
     auto bindSpr = ButtonSprite::create("Bind", "goldFont.fnt", "GJ_button_01.png", 0.7f);
-    bindSpr->setScale(0.62f);
+    bindSpr->setScale(0.58f);
     m_bindBtn = CCMenuItemSpriteExtra::create(bindSpr, this, menu_selector(ProfilePopup::onToggleBind));
-    m_bindBtn->setPosition({276.f, m_size.height - 68.f});
+    m_bindBtn->setPosition({256.f, 218.f});
     m_buttonMenu->addChild(m_bindBtn);
 
     auto newSpr = ButtonSprite::create("+ New", "goldFont.fnt", "GJ_button_04.png", 0.7f);
-    newSpr->setScale(0.62f);
+    newSpr->setScale(0.58f);
     auto newBtn = CCMenuItemSpriteExtra::create(newSpr, this, menu_selector(ProfilePopup::onNewProfile));
-    newBtn->setPosition({334.f, m_size.height - 68.f});
+    newBtn->setPosition({318.f, 218.f});
     m_buttonMenu->addChild(newBtn);
 
+    auto editSpr = ButtonSprite::create("Edit", "goldFont.fnt", "GJ_button_05.png", 0.7f);
+    editSpr->setScale(0.54f);
+    m_editProfileBtn = CCMenuItemSpriteExtra::create(editSpr, this, menu_selector(ProfilePopup::onEditProfile));
+    m_editProfileBtn->setPosition({366.f, 218.f});
+    m_buttonMenu->addChild(m_editProfileBtn);
+
     auto delSpr = CCSprite::createWithSpriteFrameName("GJ_trashBtn_001.png");
-    delSpr->setScale(0.55f);
+    delSpr->setScale(0.52f);
     m_deleteBtn = CCMenuItemSpriteExtra::create(delSpr, this, menu_selector(ProfilePopup::onDeleteProfile));
-    m_deleteBtn->setPosition({384.f, m_size.height - 68.f});
+    m_deleteBtn->setPosition({406.f, 218.f});
     m_buttonMenu->addChild(m_deleteBtn);
 
-    // Rules list container
+    // Rules section header
+    auto rulesTitle = CCLabelBMFont::create("StartPos Rules", "goldFont.fnt");
+    rulesTitle->setScale(0.42f);
+    rulesTitle->setAnchorPoint({0.f, 0.5f});
+    rulesTitle->setPosition({20.f, 190.f});
+    m_mainLayer->addChild(rulesTitle);
+
+    auto rulesHint = CCLabelBMFont::create("Click Edit to tweak, X to remove", "chatFont.fnt");
+    rulesHint->setScale(0.52f);
+    rulesHint->setColor({195, 195, 195});
+    rulesHint->setAnchorPoint({1.f, 0.5f});
+    rulesHint->setPosition({420.f, 190.f});
+    m_mainLayer->addChild(rulesHint);
+
+    // Rules List Box (centered at {220, 134}, size 408 x 96)
     auto listBg = NineSlice::create("square02_001.png");
-    listBg->setContentSize({384.f, 108.f});
+    listBg->setContentSize({408.f, 96.f});
     listBg->setOpacity(95);
-    listBg->setPosition({m_size.width / 2.f, m_size.height - 146.f});
+    listBg->setPosition({m_size.width / 2.f, 134.f});
     m_mainLayer->addChild(listBg);
 
-    m_rulesScroll = ScrollLayer::create({374.f, 100.f});
-    m_rulesScroll->setPosition({m_size.width / 2.f - 187.f, m_size.height - 196.f});
+    // ScrollLayer has anchor (0.5, 0.5) in Geode 6.1, so center it identically to listBg.
+    m_rulesScroll = ScrollLayer::create({398.f, 88.f});
+    m_rulesScroll->setPosition({m_size.width / 2.f, 134.f});
     m_mainLayer->addChild(m_rulesScroll);
 
-    // Add / Set Rule bar
-    float addRowY = 58.f;
+    // Add / Update Rule bar (y = 66)
     auto startLbl = CCLabelBMFont::create("Start %:", "bigFont.fnt");
-    startLbl->setScale(0.38f);
+    startLbl->setScale(0.36f);
     startLbl->setAnchorPoint({0.f, 0.5f});
-    startLbl->setPosition({22.f, addRowY});
+    startLbl->setPosition({20.f, 66.f});
     m_mainLayer->addChild(startLbl);
 
-    m_startInput = TextInput::create(56.f, "0");
+    m_startInput = TextInput::create(54.f, "0");
     m_startInput->setCommonFilter(CommonFilter::Uint);
     m_startInput->setMaxCharCount(2);
     m_startInput->setString(m_currentStartPos ? std::to_string(*m_currentStartPos) : "0");
-    m_startInput->setPosition({108.f, addRowY});
+    m_startInput->setPosition({104.f, 66.f});
+    m_startInput->setCallback([this](std::string const&) {
+        this->updatePreview();
+    });
     m_mainLayer->addChild(m_startInput);
 
     auto targetLbl = CCLabelBMFont::create("Notify >= %:", "bigFont.fnt");
-    targetLbl->setScale(0.38f);
+    targetLbl->setScale(0.36f);
     targetLbl->setAnchorPoint({0.f, 0.5f});
-    targetLbl->setPosition({146.f, addRowY});
+    targetLbl->setPosition({142.f, 66.f});
     m_mainLayer->addChild(targetLbl);
 
-    m_targetInput = TextInput::create(56.f, "50");
+    m_targetInput = TextInput::create(54.f, "56");
     m_targetInput->setCommonFilter(CommonFilter::Uint);
     m_targetInput->setMaxCharCount(3);
-    m_targetInput->setPosition({266.f, addRowY});
+    m_targetInput->setPosition({262.f, 66.f});
+    m_targetInput->setCallback([this](std::string const&) {
+        this->updatePreview();
+    });
+    m_targetInput->setEnterCallback([this](std::string const&) {
+        this->onAddRule(nullptr);
+    });
     m_mainLayer->addChild(m_targetInput);
 
     auto addSpr = ButtonSprite::create("Set Rule", "goldFont.fnt", "GJ_button_01.png", 0.75f);
-    addSpr->setScale(0.68f);
+    addSpr->setScale(0.62f);
     auto addBtn = CCMenuItemSpriteExtra::create(addSpr, this, menu_selector(ProfilePopup::onAddRule));
-    addBtn->setPosition({352.f, addRowY});
+    addBtn->setPosition({362.f, 66.f});
     m_buttonMenu->addChild(addBtn);
 
-    // Bottom utility bar: Settings + Test Bot + Current StartPos hint
+    // Live Discord message preview (y = 43)
+    m_previewLabel = CCLabelBMFont::create("", "chatFont.fnt");
+    m_previewLabel->setScale(0.55f);
+    m_previewLabel->setColor({185, 225, 255});
+    m_previewLabel->setPosition({m_size.width / 2.f, 43.f});
+    m_mainLayer->addChild(m_previewLabel);
+
+    // Bottom utility bar (y = 20)
     auto settingsSpr = ButtonSprite::create("Mod Settings", "goldFont.fnt", "GJ_button_05.png", 0.7f);
-    settingsSpr->setScale(0.62f);
+    settingsSpr->setScale(0.58f);
     auto settingsBtn = CCMenuItemSpriteExtra::create(settingsSpr, this, menu_selector(ProfilePopup::onOpenSettings));
-    settingsBtn->setPosition({82.f, 22.f});
+    settingsBtn->setPosition({76.f, 20.f});
     m_buttonMenu->addChild(settingsBtn);
 
     auto testSpr = ButtonSprite::create("Test Bot", "goldFont.fnt", "GJ_button_02.png", 0.7f);
-    testSpr->setScale(0.62f);
+    testSpr->setScale(0.58f);
     auto testBtn = CCMenuItemSpriteExtra::create(testSpr, this, menu_selector(ProfilePopup::onTestBot));
-    testBtn->setPosition({192.f, 22.f});
+    testBtn->setPosition({178.f, 20.f});
     m_buttonMenu->addChild(testBtn);
 
     if (m_currentStartPos) {
@@ -232,9 +310,16 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
             "chatFont.fnt"
         );
         spHint->setScale(0.6f);
-        spHint->setColor({150, 255, 170});
+        spHint->setColor({140, 255, 165});
         spHint->setAnchorPoint({1.f, 0.5f});
-        spHint->setPosition({m_size.width - 20.f, 22.f});
+        spHint->setPosition({420.f, 20.f});
+        m_mainLayer->addChild(spHint);
+    } else {
+        auto spHint = CCLabelBMFont::create("Pause mid-run to auto-detect StartPos %", "chatFont.fnt");
+        spHint->setScale(0.5f);
+        spHint->setColor({195, 195, 195});
+        spHint->setAnchorPoint({1.f, 0.5f});
+        spHint->setPosition({420.f, 20.f});
         m_mainLayer->addChild(spHint);
     }
 
@@ -245,6 +330,7 @@ bool ProfilePopup::init(GJGameLevel* level, std::optional<int> currentStartPos) 
 void ProfilePopup::rebuildUI() {
     updateHeaderAndSelection();
     rebuildRulesList();
+    updatePreview();
 }
 
 void ProfilePopup::updateHeaderAndSelection() {
@@ -252,12 +338,12 @@ void ProfilePopup::updateHeaderAndSelection() {
     auto* bound = pm.getBoundProfile(m_levelKey);
     if (bound) {
         m_boundStatusLabel->setString(
-            fmt::format("This level is bound to: {}", bound->name).c_str()
+            fmt::format("Active Profile for this level: {}", bound->name).c_str()
         );
         m_boundStatusLabel->setColor({130, 255, 150});
     } else {
-        m_boundStatusLabel->setString("Not bound to any profile (notifications inactive for this copy)");
-        m_boundStatusLabel->setColor({255, 200, 120});
+        m_boundStatusLabel->setString("Not bound - select or create a profile, then click Bind");
+        m_boundStatusLabel->setColor({255, 210, 120});
     }
 
     auto* selected = pm.getProfile(m_selectedProfileId);
@@ -271,12 +357,13 @@ void ProfilePopup::updateHeaderAndSelection() {
 
     if (selected) {
         m_profileNameLabel->setString(selected->name.c_str());
-        m_profileNameLabel->limitLabelWidth(160.f, 0.48f, 0.25f);
+        m_profileNameLabel->limitLabelWidth(134.f, 0.46f, 0.25f);
         if (selected->channelId.empty()) {
-            m_profileChannelLabel->setString("Channel: Global Default");
+            m_profileChannelLabel->setString("Channel: Default");
         } else {
             m_profileChannelLabel->setString(fmt::format("Channel: {}", selected->channelId).c_str());
         }
+        m_profileChannelLabel->limitLabelWidth(142.f, 0.52f, 0.3f);
 
         bool isBoundToThis = (bound && bound->id == selected->id);
         auto newSpr = ButtonSprite::create(
@@ -285,19 +372,22 @@ void ProfilePopup::updateHeaderAndSelection() {
             isBoundToThis ? "GJ_button_06.png" : "GJ_button_01.png",
             0.7f
         );
-        newSpr->setScale(0.62f);
+        newSpr->setScale(0.58f);
         m_bindBtn->setNormalImage(newSpr);
         m_bindBtn->setEnabled(true);
+        m_editProfileBtn->setEnabled(true);
         m_deleteBtn->setEnabled(true);
     } else {
         m_profileNameLabel->setString("No Profiles");
-        m_profileNameLabel->setScale(0.45f);
+        m_profileNameLabel->setScale(0.46f);
         m_profileChannelLabel->setString("Click '+ New' to create one");
+        m_profileChannelLabel->limitLabelWidth(142.f, 0.52f, 0.3f);
 
         auto newSpr = ButtonSprite::create("Bind", "goldFont.fnt", "GJ_button_04.png", 0.7f);
-        newSpr->setScale(0.62f);
+        newSpr->setScale(0.58f);
         m_bindBtn->setNormalImage(newSpr);
         m_bindBtn->setEnabled(false);
+        m_editProfileBtn->setEnabled(false);
         m_deleteBtn->setEnabled(false);
     }
 }
@@ -308,64 +398,116 @@ void ProfilePopup::rebuildRulesList() {
 
     auto* selected = ProfileManager::get().getProfile(m_selectedProfileId);
     if (!selected || selected->rules.empty()) {
-        content->setContentSize({374.f, 100.f});
+        content->setLayout(nullptr);
+        content->setContentSize({398.f, 88.f});
         auto emptyLbl = CCLabelBMFont::create(
-            selected ? "No StartPos rules yet. Add one below!" : "Create a profile to add StartPos rules.",
+            selected ? "No StartPos rules yet. Add one below!" : "Create a profile above to add StartPos rules.",
             "chatFont.fnt"
         );
         emptyLbl->setScale(0.68f);
-        emptyLbl->setColor({200, 200, 200});
-        emptyLbl->setPosition({187.f, 50.f});
+        emptyLbl->setColor({205, 205, 205});
+        emptyLbl->setPosition({199.f, 44.f});
         content->addChild(emptyLbl);
         m_rulesScroll->scrollToTop();
         return;
     }
 
-    constexpr float rowHeight = 26.f;
-    float totalHeight = std::max(100.f, static_cast<float>(selected->rules.size()) * rowHeight + 6.f);
-    content->setContentSize({374.f, totalHeight});
+    content->setLayout(ScrollLayer::createDefaultListLayout(3.f));
 
-    float y = totalHeight - rowHeight / 2.f - 3.f;
     int idx = 0;
     for (auto const& [startPct, rule] : selected->rules) {
-        auto rowBg = CCLayerColor::create(
-            (idx % 2 == 0) ? ccColor4B{0, 0, 0, 65} : ccColor4B{0, 0, 0, 35},
-            370.f,
-            rowHeight - 2.f
+        auto row = CCNode::create();
+        row->setContentSize({398.f, 26.f});
+        row->setAnchorPoint({0.5f, 0.5f});
+
+        auto rowBg = NineSlice::create("square02_001.png");
+        rowBg->setContentSize({396.f, 25.f});
+        rowBg->setOpacity((idx % 2 == 0) ? 75 : 45);
+        rowBg->setPosition({199.f, 13.f});
+        row->addChild(rowBg);
+
+        auto rangeLbl = CCLabelBMFont::create(
+            fmt::format("{}% -> {}%+", rule.startPercent, rule.minTargetPercent).c_str(),
+            "bigFont.fnt"
         );
-        rowBg->setPosition({2.f, y - (rowHeight - 2.f) / 2.f});
-        content->addChild(rowBg);
+        rangeLbl->setScale(0.36f);
+        rangeLbl->setAnchorPoint({0.f, 0.5f});
+        rangeLbl->setPosition({10.f, 13.f});
+        row->addChild(rangeLbl);
 
-        std::string text = rule.bestPercent > 0
-            ? fmt::format("Start {}%  ->  Notify at {}%+   (Best: {}%)", rule.startPercent, rule.minTargetPercent, rule.bestPercent)
-            : fmt::format("Start {}%  ->  Notify at {}%+", rule.startPercent, rule.minTargetPercent);
-
-        auto lbl = CCLabelBMFont::create(text.c_str(), "chatFont.fnt");
-        lbl->setScale(0.68f);
-        lbl->setAnchorPoint({0.f, 0.5f});
-        lbl->setPosition({12.f, y});
-        content->addChild(lbl);
+        std::string bestText = rule.bestPercent > 0
+            ? fmt::format("Best: {}%", rule.bestPercent)
+            : "No runs yet";
+        auto bestLbl = CCLabelBMFont::create(bestText.c_str(), "chatFont.fnt");
+        bestLbl->setScale(0.62f);
+        bestLbl->setColor(rule.bestPercent > 0 ? ccColor3B{140, 255, 160} : ccColor3B{180, 180, 180});
+        bestLbl->setAnchorPoint({0.f, 0.5f});
+        bestLbl->setPosition({145.f, 13.f});
+        row->addChild(bestLbl);
 
         auto rowMenu = CCMenu::create();
         rowMenu->setPosition({0.f, 0.f});
-        content->addChild(rowMenu);
+        rowMenu->setContentSize({398.f, 26.f});
+        row->addChild(rowMenu);
+
+        int capturedStart = rule.startPercent;
+        int capturedTarget = rule.minTargetPercent;
+        std::string capturedProfileId = selected->id;
+
+        auto editSpr = ButtonSprite::create("Edit", "goldFont.fnt", "GJ_button_05.png", 0.7f);
+        editSpr->setScale(0.48f);
+        auto editBtn = CCMenuItemExt::createSpriteExtra(editSpr, [this, capturedStart, capturedTarget](CCMenuItemSpriteExtra*) {
+            m_startInput->setString(std::to_string(capturedStart));
+            m_targetInput->setString(std::to_string(capturedTarget));
+            this->updatePreview();
+        });
+        editBtn->setPosition({334.f, 13.f});
+        rowMenu->addChild(editBtn);
 
         auto delSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
-        delSpr->setScale(0.6f);
-        int capturedStart = startPct;
-        std::string capturedProfileId = selected->id;
+        delSpr->setScale(0.58f);
         auto delBtn = CCMenuItemExt::createSpriteExtra(delSpr, [this, capturedProfileId, capturedStart](CCMenuItemSpriteExtra*) {
             ProfileManager::get().removeRule(capturedProfileId, capturedStart);
             this->rebuildRulesList();
         });
-        delBtn->setPosition({354.f, y});
+        delBtn->setPosition({380.f, 13.f});
         rowMenu->addChild(delBtn);
 
-        y -= rowHeight;
+        content->addChild(row);
         ++idx;
     }
 
+    content->updateLayout();
     m_rulesScroll->scrollToTop();
+}
+
+void ProfilePopup::updatePreview() {
+    if (!m_previewLabel) return;
+
+    int startPct = numFromString<int>(m_startInput->getString()).unwrapOr(m_currentStartPos.value_or(0));
+    startPct = std::clamp(startPct, 0, 99);
+
+    int defaultEnd = std::min(startPct + 20, 100);
+    int targetPct = numFromString<int>(m_targetInput->getString()).unwrapOr(defaultEnd);
+    targetPct = std::clamp(targetPct, startPct + 1, 100);
+
+    std::string levelDisplay = m_levelName;
+    if (auto* selected = ProfileManager::get().getProfile(m_selectedProfileId)) {
+        levelDisplay = selected->name;
+    }
+
+    auto fmtStr = Mod::get()->getSettingValue<std::string>("message-format");
+    auto formatted = DiscordClient::formatMessage(
+        fmtStr,
+        DiscordClient::resolveUsername(),
+        startPct,
+        targetPct,
+        targetPct,
+        levelDisplay
+    );
+
+    m_previewLabel->setString(fmt::format("Discord preview: {}", formatted).c_str());
+    m_previewLabel->limitLabelWidth(404.f, 0.55f, 0.35f);
 }
 
 void ProfilePopup::onPrevProfile(CCObject*) {
@@ -411,10 +553,20 @@ void ProfilePopup::onToggleBind(CCObject*) {
 }
 
 void ProfilePopup::onNewProfile(CCObject*) {
-    CreateProfilePopup::create(m_levelName, [this](std::string const& newId) {
+    ProfileMetaPopup::createNew(m_levelName, [this](std::string const& newId) {
         m_selectedProfileId = newId;
         ProfileManager::get().bindLevel(m_levelKey, newId);
         Notification::create("Created & bound new profile!", NotificationIcon::Success)->show();
+        this->rebuildUI();
+    })->show();
+}
+
+void ProfilePopup::onEditProfile(CCObject*) {
+    auto* selected = ProfileManager::get().getProfile(m_selectedProfileId);
+    if (!selected) return;
+
+    ProfileMetaPopup::createEdit(selected->id, selected->name, selected->channelId, [this](std::string const&) {
+        Notification::create("Profile updated!", NotificationIcon::Success)->show();
         this->rebuildUI();
     })->show();
 }
@@ -466,6 +618,7 @@ void ProfilePopup::onAddRule(CCObject*) {
     ProfileManager::get().setRule(m_selectedProfileId, startPct, targetPct);
     m_targetInput->setString("");
     rebuildRulesList();
+    updatePreview();
     Notification::create(fmt::format("Rule saved: {}% -> {}%+", startPct, targetPct), NotificationIcon::Success)->show();
 }
 

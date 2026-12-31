@@ -8,7 +8,7 @@
     },
     "id": "astralytee.progress-bot",
     "name": "Progress Bot",
-    "version": "v1.0.0",
+    "version": "v1.0.1",
     "developer": "astralytee",
     "description": "Ultra-lightweight Discord bot notifier for StartPos & level progress.",
     "repository": "https://github.com/astralytee/gd-progress-bot",
