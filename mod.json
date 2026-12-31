@@ -36,6 +36,12 @@
             "description": "Discord channel ID where progress notifications are posted (can be overridden per profile).",
             "default": ""
         },
+        "webhook-url": {
+            "type": "string",
+            "name": "Discord Webhook URL (Optional)",
+            "description": "Optional alternative to Bot Token + Channel ID. If set (and no per-profile Channel ID override is used), messages are sent directly to this channel webhook.",
+            "default": ""
+        },
         "display-name": {
             "type": "string",
             "name": "Display Name",

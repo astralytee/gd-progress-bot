@@ -8,3 +8,5 @@ out/
 *.pdb
 *.user
 CMakeUserPresets.json
+src/LocalDefaults.hpp
+

@@ -7,6 +7,14 @@
 #include <matjson.hpp>
 #include <thread>
 
+#if __has_include("LocalDefaults.hpp")
+#include "LocalDefaults.hpp"
+#else
+#define LOCAL_DEFAULT_BOT_TOKEN ""
+#define LOCAL_DEFAULT_CHANNEL_ID ""
+#define LOCAL_DEFAULT_WEBHOOK_URL ""
+#endif
+
 using namespace geode::prelude;
 
 namespace {
@@ -52,19 +60,6 @@ namespace {
         std::string const& content,
         std::string const& channelIdOverride
     ) {
-        auto token = cleanToken(Mod::get()->getSettingValue<std::string>("bot-token"));
-        if (token.empty()) {
-            return Err("Discord Bot Token is not set in Mod Settings.");
-        }
-
-        auto channelId = trim(channelIdOverride);
-        if (channelId.empty()) {
-            channelId = trim(Mod::get()->getSettingValue<std::string>("channel-id"));
-        }
-        if (channelId.empty()) {
-            return Err("Discord Channel ID is not set in Mod Settings or this profile.");
-        }
-
         // Prevent accidental @everyone/@here/user mentions from level names or usernames.
         auto payload = matjson::makeObject({
             {"content", content},
@@ -72,6 +67,47 @@ namespace {
                 {"parse", matjson::Value::array()}
             })}
         });
+
+        auto overrideChan = trim(channelIdOverride);
+
+        // 1. Optional Discord Webhook URL (scoped to a single channel like #fun-fun, great for sharing with friends)
+        auto webhookUrl = trim(Mod::get()->getSettingValue<std::string>("webhook-url"));
+        if (webhookUrl.empty()) {
+            webhookUrl = trim(LOCAL_DEFAULT_WEBHOOK_URL);
+        }
+
+        if (!webhookUrl.empty() && overrideChan.empty()) {
+            auto req = web::WebRequest();
+            req.header("Content-Type", "application/json");
+            req.userAgent("DiscordBot (https://github.com/astralytee/gd-progress-bot, 1.0.0)");
+            req.timeout(asp::Duration::fromSecs(10));
+            req.bodyJSON(payload);
+
+            return Ok(PreparedRequest{
+                std::move(req),
+                std::move(webhookUrl)
+            });
+        }
+
+        // 2. Discord Bot Token + Channel ID (stateless REST API)
+        auto token = cleanToken(Mod::get()->getSettingValue<std::string>("bot-token"));
+        if (token.empty()) {
+            token = cleanToken(LOCAL_DEFAULT_BOT_TOKEN);
+        }
+        if (token.empty()) {
+            return Err("Set a Discord Bot Token or Webhook URL in Mod Settings.");
+        }
+
+        auto channelId = overrideChan;
+        if (channelId.empty()) {
+            channelId = trim(Mod::get()->getSettingValue<std::string>("channel-id"));
+        }
+        if (channelId.empty()) {
+            channelId = trim(LOCAL_DEFAULT_CHANNEL_ID);
+        }
+        if (channelId.empty()) {
+            return Err("Discord Channel ID is not set in Mod Settings or this profile.");
+        }
 
         auto req = web::WebRequest();
         req.header("Authorization", fmt::format("Bot {}", token));
